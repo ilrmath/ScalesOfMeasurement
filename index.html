@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>データ尺度判定ツール（単位修正版）</title>
+<style>
+    /* デザイン設定 */
+    body {
+        font-family: "Helvetica Neue", Arial, sans-serif;
+        background-color: #f4f7f6;
+        color: #333;
+        margin: 0;
+        padding: 20px;
+        text-align: center;
+    }
+    .container {
+        max-width: 600px;
+        margin: 0 auto;
+        background: white;
+        padding: 30px;
+        border-radius: 15px;
+        box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        min-height: 400px;
+    }
+    
+    /* ボタン */
+    button {
+        padding: 15px 30px;
+        font-size: 16px;
+        margin: 10px;
+        border: none;
+        border-radius: 50px;
+        cursor: pointer;
+        color: white;
+        font-weight: bold;
+        transition: opacity 0.2s;
+    }
+    button:hover { opacity: 0.8; }
+    
+    .btn-blue { background-color: #3498db; }
+    .btn-red { background-color: #e74c3c; }
+    .btn-gray { background-color: #95a5a6; }
+    
+    /* 画面切り替え */
+    .page { display: none; }
+    .active-page { display: block; animation: fadeIn 0.5s; }
+
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+    /* メニュー */
+    .menu { margin-bottom: 20px; border-bottom: 2px solid #eee; padding-bottom: 10px; }
+    .menu button {
+        background: transparent;
+        color: #7f8c8d;
+        border-radius: 5px;
+        padding: 10px;
+    }
+    .menu button.active {
+        background: #ecf0f1;
+        color: #2c3e50;
+        border-bottom: 3px solid #3498db;
+    }
+
+    /* クイズ結果など */
+    .result-box { margin-top: 20px; padding: 20px; color: white; border-radius: 10px; }
+    .nominal { background: #3498db; }
+    .ordinal { background: #f39c12; }
+    .interval { background: #9b59b6; }
+    .ratio { background: #e67e22; }
+
+    /* クイズレイアウト */
+    .quiz-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .quiz-option { background: white; border: 2px solid #ddd; color: #333; padding: 15px; border-radius: 8px; width: 100%; }
+
+    /* 図解用キャンバス */
+    canvas {
+        background-color: #fff;
+        border-radius: 8px;
+        margin-top: 10px;
+        max-width: 100%;
+        border: 1px solid #eee;
+    }
+    .diagram-caption {
+        font-size: 0.85em;
+        color: #555;
+        margin-top: 5px;
+        font-weight: bold;
+    }
+</style>
+</head>
+<body>
+
+    <h1>データの尺度水準⚖️</h1>
+
+    <div class="container">
+        <div class="menu">
+            <button id="tab1" class="active" onclick="switchMode('flow')">① フローチャート</button>
+            <button id="tab2" onclick="switchMode('quiz')">② 仕分けクイズ</button>
+        </div>
+
+        <!-- ★変更したのはここ（p-start）だけです -->
+        <div id="p-start" class="page active-page">
+            <h2>Q1. 数量で表すことが必要な尺度ですか？</h2>
+            <p>
+                数で表すこと自体ではなく、<br>計算（平均・差・足し算/引き算）に意味がありますか？<br><br>
+                <span style="font-size:0.9em; color:#555; font-weight:bold;">
+                    例：5→6の「+1」と100→101の「+1」を同じ量の増加として扱える（等間隔）
+                </span>
+            </p>
+            <br>
+            <button class="btn-blue" onclick="goPage('p-q3')">Yes (量として扱える)</button>
+            <button class="btn-red" onclick="goPage('p-q2')">No (ラベル/順位づけが主)</button>
+        </div>
+
+        <div id="p-q2" class="page">
+            <h2>Q2. 順序のルールがありますか？</h2>
+            <p>例：S・M・L、ランキング、震度など</p>
+            <br>
+            <button class="btn-blue" onclick="goPage('res-ordinal')">Yes (ある)</button>
+            <button class="btn-red" onclick="goPage('res-nominal')">No (ない)</button>
+            <br><br>
+            <button class="btn-gray" onclick="goPage('p-start')">最初に戻る</button>
+        </div>
+
+        <div id="p-q3" class="page">
+            <h2>Q3. 数の「0」と「比」に意味がありますか？</h2>
+            <p>0が<mark>「存在が「無」の状態」</mark>を表していますか？<br><mark style="background-color: rgb(172, 255, 172);">「2倍の数＝2倍の量」</mark>と言えますか？</p>
+            <br>
+            <button class="btn-blue" onclick="goPage('res-ratio')">Yes (ある)</button>
+            <button class="btn-red" onclick="goPage('res-interval')">No (ない)</button>
+            <br><br>
+            <button class="btn-gray" onclick="goPage('p-start')">最初に戻る</button>
+        </div>
+
+        <div id="res-nominal" class="page">
+            <div class="result-box nominal">
+                <h2>名義尺度</h2>
+                <p>分類や区別をするためのラベル。<br>数直線にはなりません。</p>
+                <hr>
+                <p>例：血液型、住所、氏名</p>
+            </div>
+            <button class="btn-gray" onclick="goPage('p-start')">最初に戻る</button>
+        </div>
+
+        <div id="res-ordinal" class="page">
+            <div class="result-box ordinal">
+                <h2>順序尺度</h2>
+                <p>順序はあるが、間隔（差）は一定とは限らない。</p>
+                <hr>
+                <p>例：服のサイズ(S,M,L,XL,3L)、成績評価の5段階評定、震度(1〜7)</p>
+            </div>
+            <button class="btn-gray" onclick="goPage('p-start')">最初に戻る</button>
+        </div>
+
+        <div id="res-interval" class="page">
+            <div class="result-box interval">
+                <h2>間隔尺度</h2>
+                <p>間隔は一定だが、0は「無」ではない。<br>マイナス側にも意味がある場合が多い。</p>
+                <hr>
+                <p>例：気温(℃)、偏差値、西暦</p>
+            </div>
+            <button class="btn-gray" onclick="goPage('p-start')">最初に戻る</button>
+        </div>
+
+        <div id="res-ratio" class="page">
+            <div class="result-box ratio">
+                <h2>比率尺度</h2>
+                <p>0が「無」を意味し、マイナス（負）はない。<br>倍率計算が可能。</p>
+                <hr>
+                <p>例：距離、点数、個数</p>
+            </div>
+            <button class="btn-gray" onclick="goPage('p-start')">最初に戻る</button>
+        </div>
+
+        <div id="p-quiz-start" class="page">
+            <h2>実践！仕分けクイズ</h2>
+            <p>全7問。資料に出てきた項目を分類しましょう。</p>
+            <button class="btn-blue" onclick="startQuiz()">スタート</button>
+        </div>
+
+        <div id="p-quiz-main" class="page">
+            <h3 id="q-text">問題</h3>
+            <div class="quiz-grid">
+                <button class="quiz-option" onclick="answer('nominal', this)">名義尺度</button>
+                <button class="quiz-option" onclick="answer('ordinal', this)">順序尺度</button>
+                <button class="quiz-option" onclick="answer('interval', this)">間隔尺度</button>
+                <button class="quiz-option" onclick="answer('ratio', this)">比率尺度</button>
+            </div>
+            
+            <div id="feedback" style="margin-top:15px; padding:15px; background:#f9f9f9; border-radius:10px; display:none; text-align:left;">
+                <div id="feedback-msg"></div>
+                <div style="text-align:center; margin-top:10px;">
+                    <canvas id="scaleCanvas" width="300" height="100"></canvas>
+                    <div id="diagram-caption" class="diagram-caption"></div>
+                </div>
+            </div>
+
+            <br>
+            <button id="next-btn" class="btn-blue" style="display:none;" onclick="nextQ()">次へ</button>
+        </div>
+
+        <div id="p-quiz-end" class="page">
+            <h2>終了！</h2>
+            <p id="score-text" style="font-size:1.5em; font-weight:bold;"></p>
+            <button class="btn-blue" onclick="startQuiz()">もう一度</button>
+            <br><br>
+            <button class="btn-gray" onclick="switchMode('flow')">学習画面へ</button>
+        </div>
+
+    </div>
+
+    <script>
+        function goPage(id) {
+            var pages = document.getElementsByClassName('page');
+            for(var i=0; i<pages.length; i++) { pages[i].style.display = 'none'; }
+            document.getElementById(id).style.display = 'block';
+        }
+
+        function switchMode(mode) {
+            if(mode === 'flow') {
+                document.getElementById('tab1').className = 'active';
+                document.getElementById('tab2').className = '';
+                goPage('p-start');
+            } else {
+                document.getElementById('tab1').className = '';
+                document.getElementById('tab2').className = 'active';
+                goPage('p-quiz-start');
+            }
+        }
+
+        // --- クイズロジック ---
+        // style: 図解の種類を指定
+        var questions = [
+            { t: "血液型 (A, B...)", a: "nominal", exp: "区別のみのラベル。順序もありません。", style: "blood" },
+            { t: "気温 (℃)", a: "interval", exp: "0℃より寒いマイナスがあります。0は「熱が無い」という意味ではありません。", style: "temp" },
+            { t: "だんごの個数", a: "ratio", exp: "0個は「無い」こと。マイナスの個数はありません。", style: "count" },
+            { t: "服のサイズ (S, M, L)", a: "ordinal", exp: "順序はありますが、「SとMの差」と「MとLの差」は同じとは限りません。", style: "size" },
+            { t: "偏差値", a: "interval", exp: "平均が50。0は「能力ゼロ」ではなく、マイナスの偏差値も理論上ありえます。", style: "std" },
+            { t: "5段階評定", a: "ordinal", exp: "評定ごとの実力差が均等という保証はありません。", style: "rating" },
+            { t: "距離 (m)", a: "ratio", exp: "0mは長さが無いこと。マイナスの距離はありません。", style: "dist" }
+        ];
+        var qIdx = 0;
+        var score = 0;
+
+        function startQuiz() {
+            qIdx = 0; score = 0;
+            goPage('p-quiz-main');
+            showQ();
+        }
+
+        function showQ() {
+            document.getElementById('q-text').innerText = "Q" + (qIdx+1) + ". " + questions[qIdx].t;
+            document.getElementById('feedback').style.display = 'none';
+            document.getElementById('next-btn').style.display = 'none';
+            
+            var btns = document.getElementsByClassName('quiz-option');
+            for(var i=0; i<btns.length; i++) {
+                btns[i].disabled = false;
+                btns[i].style.background = 'white';
+                btns[i].style.color = '#333';
+            }
+        }
+
+        function answer(type, btnElement) {
+            var q = questions[qIdx];
+            var correct = q.a;
+            var isCorrect = (type === correct);
+            if(isCorrect) score++;
+
+            var fb = document.getElementById('feedback');
+            var fbMsg = document.getElementById('feedback-msg');
+            fb.style.display = 'block';
+            
+            fbMsg.innerHTML = (isCorrect ? "<b style='color:green; font-size:1.2em;'>正解！⭕</b>" : "<b style='color:red; font-size:1.2em;'>不正解...❌</b>") 
+                            + "<br>" + q.exp;
+
+            // スタイル情報を渡して描画
+            drawDiagram(q.style, q.a);
+
+            var btns = document.getElementsByClassName('quiz-option');
+            for(var i=0; i<btns.length; i++) {
+                btns[i].disabled = true;
+                if(btns[i].onclick.toString().indexOf(correct) > -1) {
+                    btns[i].style.background = '#3498db';
+                    btns[i].style.color = 'white';
+                }
+            }
+            if(!isCorrect) {
+                btnElement.style.background = '#e74c3c';
+                btnElement.style.color = 'white';
+            }
+            document.getElementById('next-btn').style.display = 'inline-block';
+        }
+
+        function nextQ() {
+            qIdx++;
+            if(qIdx < questions.length) { showQ(); }
+            else {
+                document.getElementById('score-text').innerText = questions.length + "問中 " + score + "問正解";
+                goPage('p-quiz-end');
+            }
+        }
+
+        // --- 図解描画 ---
+        function drawDiagram(style, scaleType) {
+            var canvas = document.getElementById('scaleCanvas');
+            var ctx = canvas.getContext('2d');
+            var caption = document.getElementById('diagram-caption');
+            
+            // リセット
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.font = "14px Arial";
+            ctx.lineWidth = 2;
+            var w = canvas.width;
+            var h = canvas.height;
+            var midY = h / 2;
+
+            // スタイルごとの設定
+            if (style === 'blood') {
+                caption.innerText = "名義尺度：順序なし・分類のみ";
+                ctx.strokeStyle = "#3498db";
+                ctx.fillStyle = "#ebf5fb";
+                drawCircle(ctx, w*0.3, midY, 25, "A型");
+                drawCircle(ctx, w*0.5, midY, 25, "B型");
+                drawCircle(ctx, w*0.7, midY, 25, "O型");
+
+            } else if (style === 'temp') {
+                // 気温 (間隔尺度)
+                caption.innerText = "間隔尺度：等間隔・マイナスあり";
+                ctx.strokeStyle = "#9b59b6";
+                ctx.fillStyle = "#333";
+                
+                // 両端矢印の線
+                drawArrowLine(ctx, 20, midY, w-20, midY, true, true);
+
+                // 目盛り (-10, 0, 10, 20)
+                var startX = 60;
+                var step = 60;
+                drawTick(ctx, startX, midY, "-10");
+                drawTick(ctx, startX+step, midY, "0", "凍る"); 
+                drawTick(ctx, startX+step*2, midY, "10");
+                drawTick(ctx, startX+step*3, midY, "20");
+                
+                // 単位
+                ctx.fillText("℃", w-25, midY-15);
+
+            } else if (style === 'count') {
+                // だんごの個数 (比率尺度)
+                caption.innerText = "比率尺度：0個は「無」、負はない";
+                ctx.strokeStyle = "#e67e22";
+                ctx.fillStyle = "#333";
+                
+                // 0スタートの線
+                var startX = 50;
+                drawArrowLine(ctx, startX, midY, w-30, midY, false, true);
+                
+                // 0の壁
+                ctx.beginPath(); ctx.lineWidth = 4;
+                ctx.moveTo(startX, midY-15); ctx.lineTo(startX, midY+15); ctx.stroke(); ctx.lineWidth = 2;
+
+                // 目盛り (0, 1, 2, 3)
+                var step = 60;
+                drawTick(ctx, startX, midY, "0", "無");
+                drawTick(ctx, startX+step, midY, "1");
+                drawTick(ctx, startX+step*2, midY, "2");
+                drawTick(ctx, startX+step*3, midY, "3");
+                
+                // 単位
+                ctx.fillText("個", w-20, midY-15);
+
+            } else if (style === 'size') {
+                // 服のサイズ (順序尺度)
+                caption.innerText = "順序尺度：順序はあるが間隔は不明";
+                ctx.strokeStyle = "#f39c12";
+                ctx.fillStyle = "#333";
+                
+                drawArrowLine(ctx, 30, midY, w-30, midY, false, true);
+
+                // 不等間隔目盛り
+                drawTick(ctx, 50, midY, "S");
+                drawTick(ctx, 130, midY, "M"); 
+                drawTick(ctx, 170, midY, "L"); // M-L間を狭くしてみるなど
+                drawTick(ctx, 260, midY, "LL");
+
+            } else if (style === 'std') {
+                // 偏差値 (間隔尺度)
+                caption.innerText = "間隔尺度：等間隔 (中心は50)";
+                ctx.strokeStyle = "#9b59b6";
+                ctx.fillStyle = "#333";
+                
+                drawArrowLine(ctx, 20, midY, w-20, midY, true, true);
+
+                var startX = 40; var step = 50;
+                drawTick(ctx, startX, midY, "30");
+                drawTick(ctx, startX+step, midY, "40"); 
+                drawTick(ctx, startX+step*2, midY, "50", "平均");
+                drawTick(ctx, startX+step*3, midY, "60");
+                drawTick(ctx, startX+step*4, midY, "70");
+
+            } else if (style === 'rating') {
+                // 5段階評定 (順序尺度)
+                caption.innerText = "順序尺度：評定ごとの差は均等とは限らない";
+                ctx.strokeStyle = "#f39c12";
+                ctx.fillStyle = "#333";
+                
+                drawArrowLine(ctx, 30, midY, w-30, midY, false, true);
+
+                // 1~5 不等間隔
+                drawTick(ctx, 50, midY, "1");
+                drawTick(ctx, 110, midY, "2"); 
+                drawTick(ctx, 160, midY, "3");
+                drawTick(ctx, 230, midY, "4");
+                drawTick(ctx, 270, midY, "5");
+
+            } else if (style === 'dist') {
+                // 距離 (比率尺度)
+                caption.innerText = "比率尺度：0mからスタート";
+                ctx.strokeStyle = "#e67e22";
+                ctx.fillStyle = "#333";
+                
+                var startX = 50;
+                drawArrowLine(ctx, startX, midY, w-30, midY, false, true);
+                
+                // 0の壁
+                ctx.beginPath(); ctx.lineWidth = 4;
+                ctx.moveTo(startX, midY-15); ctx.lineTo(startX, midY+15); ctx.stroke(); ctx.lineWidth = 2;
+
+                var step = 60;
+                drawTick(ctx, startX, midY, "0");
+                drawTick(ctx, startX+step, midY, "10");
+                drawTick(ctx, startX+step*2, midY, "20");
+                
+                // 単位
+                ctx.fillText("m", w-20, midY-15);
+            }
+        }
+
+        function drawTick(ctx, x, y, label, subLabel) {
+            ctx.beginPath();
+            ctx.moveTo(x, y-5);
+            ctx.lineTo(x, y+5);
+            ctx.stroke();
+            ctx.textAlign = "center";
+            ctx.fillText(label, x, y+20);
+            if(subLabel) {
+                ctx.font = "10px Arial";
+                ctx.fillStyle = "#777";
+                ctx.fillText(subLabel, x, y-10);
+                ctx.fillStyle = "#333";
+                ctx.font = "14px Arial";
+            }
+        }
+
+        function drawCircle(ctx, x, y, r, label) {
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI*2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#333";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(label, x, y);
+            ctx.fillStyle = "#ebf5fb"; 
+            ctx.textBaseline = "alphabetic";
+        }
+
+        function drawArrowLine(ctx, x1, y1, x2, y2, startArrow, endArrow) {
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+            
+            if(endArrow) {
+                ctx.beginPath();
+                ctx.moveTo(x2, y2);
+                ctx.lineTo(x2-10, y2-5);
+                ctx.lineTo(x2-10, y2+5);
+                ctx.fill();
+            }
+            if(startArrow) {
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x1+10, y1-5);
+                ctx.lineTo(x1+10, y1+5);
+                ctx.fill();
+            }
+        }
+    </script>
+</body>
+</html>
